@@ -1,154 +1,123 @@
-var userDisplayDialogsPref = app.displayDialogs;
+#target photoshop
 
-app.displayDialogs = DialogModes.ALL;
+(function () {
 
-var savePath;
+    var originalDialogs = app.displayDialogs;
+    app.displayDialogs = DialogModes.NO;
 
-app.displayDialogs = DialogModes.NO;
+    var doc = app.activeDocument;
+    var layerSets = doc.layerSets;
 
-function getType(thing){
-    if(thing === null) return "[object Null]"; // special case
-    return Object.prototype.toString.call(thing);
-}
-
-function getCombinations(arr, n) {
-  if (n == 1) {
-      var ret = [];
-      for (var i = 0; i < arr.length; i++) {
-          for (var j = 0; j < arr[i].length; j++) {
-              ret.push([arr[i][j]]);
-          }
-      }
-      return ret;
-  } else {
-      var ret = [];
-      for (var i = 0; i < arr.length; i++) {
-          var elem = arr.shift();
-          for (var j = 0; j < elem.length; j++) {
-              var childperm = getCombinations(arr.slice(), n - 1);
-              for (var k = 0; k < childperm.length; k++) {
-                  ret.push([elem[j]].concat(childperm[k]));
-              }
-          }
-      }
-      return ret;
-  }
-}
-
-function showAllArtLayers() {
-  for(var i = 0; i < layerSets.length; i++) {
-    for(var z = 0; z < layerSets[i].artLayers.length; z++) {
-      layerSets[i].artLayers[z].visible = true;
+    function normalizeSaveFileName(name) {
+        return name.replace(/[\\\/:*?"<>|]/g, "_");
     }
-  }
-}
 
-function hideAllArtLayers() {
-  var layerSets = app.activeDocument.layerSets;
-
-  for(var i = 0; i < layerSets.length; i++) {
-    if(layerSets[i].artLayers.length) {
-      for(var z = 0; z < layerSets[i].artLayers.length; z++) {
-        layerSets[i].artLayers[z].visible = false;
-      }
-    } else {
-      for(var z = 0; z < layerSets[i].layerSets.length; z++) {
-        layerSets[i].layerSets[z].visible = false;
-      }
+    function savePNG(path) {
+        doc.saveAs(new File(path + ".png"), new PNGSaveOptions(), true);
     }
-  }
-}
 
-function getArtLayerCollectionCollection() {
-  var layerSets = app.activeDocument.layerSets,
-      artLayerCollectionCollection = [];
-
-  for(var i = 0; i < layerSets.length; i++) {
-    var artlayerCollection = [];
-    if(layerSets[i].artLayers.length) {
-      for(var z = 0; z < layerSets[i].artLayers.length; z++) {
-        if(layerSets[i].name.indexOf('__') !== 0)
-          artlayerCollection.push(layerSets[i].artLayers[z]);
-      }
-    } else {
-      for(var z = 0; z < layerSets[i].layerSets.length; z++) {
-        if(layerSets[i].name.indexOf('__') !== 0)
-          artlayerCollection.push(layerSets[i].layerSets[z]);
-      }
+    function savePSD(path) {
+        doc.saveAs(new File(path + ".psd"), new PhotoshopSaveOptions(), true);
     }
-    artLayerCollectionCollection.push(artlayerCollection);
-  }
 
-  return artLayerCollectionCollection;
-}
-
-function combine() {
-  var artLayerCollectionCollection = getArtLayerCollectionCollection(),
-      artLayerCollectionCollectionCombinations = getCombinations(artLayerCollectionCollection, getLayerSetsCount()),
-      continueConfirmation;
-
-      if(! artLayerCollectionCollectionCombinations.length) return alert('Script has aborted. No combinations found. Please make sure no empty groups are present.');
-
-      continueConfirmation = confirm(artLayerCollectionCollectionCombinations.length + " combinations found. Would you like to continue?");
-
-      if(! continueConfirmation ) return alert('Script has been aborted.');
-
-      savePath = Folder.selectDialog("Select an output folder");
-
-      var includePSDFiles = confirm('Would you like to include corresponding PSD documents?')
-
-      for(var i = 0; i < artLayerCollectionCollectionCombinations.length; i++) {
-        hideAllArtLayers();
-        var artLayerNames = [];
-        for(var z = 0; z < artLayerCollectionCollectionCombinations[i].length; z++) {
-          var artLayer = artLayerCollectionCollectionCombinations[i][z];
-          artLayer.visible = true;
-          artLayerNames.push(artLayer.parent.name);
-          artLayerNames.push(artLayer.name);
+    function setVisibilityRecursive(container, visible) {
+        for (var i = 0; i < container.artLayers.length; i++) {
+            container.artLayers[i].visible = visible;
         }
-        saveDocumentAsPNG(savePath + '/' + normalizeSaveFileName(artLayerNames.join('')).substr(0, 254));
-        if(includePSDFiles) saveDocumentAsPSD(savePath + '/' + normalizeSaveFileName(artLayer.parent.name + artLayerNames.join('')).substr(0, 254));
-      }
-}
+        for (var j = 0; j < container.layerSets.length; j++) {
+            container.layerSets[j].visible = visible;
+            setVisibilityRecursive(container.layerSets[j], visible);
+        }
+    }
 
-function getSmallestLayerSetCount() {
-  var count = null,
-  layerSets = app.activeDocument.layerSets;
+    function hideAll() {
+        setVisibilityRecursive(doc, false);
+    }
 
-  for(var i = 0; i < layerSets.length; i++) {
-    var artLayers = layerSets[i].artLayers;
+    function getLayerOptions() {
+        var result = [];
 
-    if(count === null) count =  artLayers.length;
+        for (var i = 0; i < layerSets.length; i++) {
+            if (layerSets[i].name.indexOf("__") === 0) continue;
 
-    if(artLayers.length < count) count = artLayers.length;
-  }
+            var group = layerSets[i];
+            var options = [];
 
-  return 1;
-}
+            if (group.artLayers.length) {
+                for (var j = 0; j < group.artLayers.length; j++) {
+                    options.push(group.artLayers[j]);
+                }
+            } else {
+                for (var k = 0; k < group.layerSets.length; k++) {
+                    options.push(group.layerSets[k]);
+                }
+            }
 
-function getLayerSetsCount() {
-  var layerSets = app.activeDocument.layerSets,
-      count = 0;
+            if (!options.length) {
+                alert("Empty group found: " + group.name);
+                return null;
+            }
 
-  for(var i = 0; i < layerSets.length; i++) {
-    if(layerSets[i].name.indexOf('__') !== 0) count++;
-  }
+            result.push(options);
+        }
 
-  return count;
-}
+        return result;
+    }
 
-function normalizeSaveFileName(name) {
-  return name;
-}
+    function getCombinations(arr, index, current, result) {
+        if (index === arr.length) {
+            result.push(current.slice());
+            return;
+        }
 
-function saveDocumentAsPNG(path) {
-  app.activeDocument.saveAs(new File(path), new PNGSaveOptions());
-}
+        for (var i = 0; i < arr[index].length; i++) {
+            current.push(arr[index][i]);
+            getCombinations(arr, index + 1, current, result);
+            current.pop();
+        }
+    }
 
-function saveDocumentAsPSD(path) {
-  app.activeDocument.saveAs(new File(path), new PhotoshopSaveOptions());
-}
+    function combine() {
+        var layerOptions = getLayerOptions();
+        if (!layerOptions) return;
 
-combine();
+        var combinations = [];
+        getCombinations(layerOptions, 0, [], combinations);
 
-app.displayDialogs = userDisplayDialogsPref;
+        if (!combinations.length) {
+            alert("No combinations found.");
+            return;
+        }
+
+        if (!confirm(combinations.length + " combinations found.\nContinue?")) return;
+
+        var outputFolder = Folder.selectDialog("Select output folder");
+        if (!outputFolder) return;
+
+        var includePSD = confirm("Include PSD files?");
+
+        for (var i = 0; i < combinations.length; i++) {
+            hideAll();
+
+            var nameParts = [];
+
+            for (var j = 0; j < combinations[i].length; j++) {
+                combinations[i][j].visible = true;
+                nameParts.push(combinations[i][j].parent.name);
+                nameParts.push(combinations[i][j].name);
+            }
+
+            var fileName = normalizeSaveFileName(nameParts.join("_")).substr(0, 200);
+            var fullPath = outputFolder.fsName + "/" + fileName;
+
+            savePNG(fullPath);
+            if (includePSD) savePSD(fullPath);
+        }
+
+        alert("Done: " + combinations.length + " files created.");
+    }
+
+    combine();
+    app.displayDialogs = originalDialogs;
+
+})();
